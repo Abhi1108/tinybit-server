@@ -37,13 +37,16 @@ function mapTier(row) {
   if (!row) return null;
   return {
     ...row,
-    amount:        Number(row.amount),
-    elder_count:   Number(row.elder_count),
-    interval_days: Number(row.interval_days),
-    razorpay_plan_id: row.razorpay_plan_id || null,
-    is_active:     !!row.is_active,
-    created_at:    toIso(row.created_at),
-    updated_at:    toIso(row.updated_at),
+    amount:              Number(row.amount),
+    elder_count:         Number(row.elder_count),
+    interval_days:       Number(row.interval_days),
+    razorpay_plan_id:    row.razorpay_plan_id || null,
+    apple_product_id:    row.apple_product_id || null,
+    google_product_id:   row.google_product_id || null,
+    google_base_plan_id: row.google_base_plan_id || null,
+    is_active:           !!row.is_active,
+    created_at:          toIso(row.created_at),
+    updated_at:          toIso(row.updated_at),
   };
 }
 
@@ -191,6 +194,13 @@ function validateTierInput(body, { partial = false } = {}) {
     out.razorpay_plan_id = rzpPlan || null;
   }
 
+  for (const field of ['apple_product_id', 'google_product_id', 'google_base_plan_id']) {
+    if (body[field] !== undefined) {
+      const val = String(body[field] || '').trim();
+      out[field] = val || null;
+    }
+  }
+
   return out;
 }
 
@@ -201,8 +211,9 @@ async function createPricingTier(body) {
   try {
     await execute(
       `INSERT INTO payment_pricing_tiers
-         (id, country_code, elder_count, amount, currency, interval_days, razorpay_plan_id, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, country_code, elder_count, amount, currency, interval_days,
+          razorpay_plan_id, apple_product_id, google_product_id, google_base_plan_id, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.country_code,
@@ -211,6 +222,9 @@ async function createPricingTier(body) {
         input.currency,
         input.interval_days ?? 30,
         input.razorpay_plan_id ?? null,
+        input.apple_product_id ?? null,
+        input.google_product_id ?? null,
+        input.google_base_plan_id ?? null,
         input.is_active ?? 1,
       ],
     );

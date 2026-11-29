@@ -129,6 +129,7 @@ async function getHistory(req, res) {
 }
 
 const subscriptionsService = require('../services/payment-subscriptions.mysql');
+const iapService = require('../services/payment-iap.mysql');
 
 /** POST /api/payments/subscriptions/create */
 async function createSubscription(req, res) {
@@ -192,6 +193,40 @@ async function getCurrentSubscription(req, res) {
   }
 }
 
+/** POST /api/payments/iap/verify — verifies Google Play / Apple App Store subscription purchase */
+async function verifyIap(req, res) {
+  try {
+    const {
+      platform,
+      product_id: productId,
+      transaction_id: transactionId,
+      purchase_token: purchaseToken,
+      elder_count: elderCount,
+    } = req.body ?? {};
+    const result = await iapService.verifyAndApplyIapPurchase(req.auth.userId, {
+      platform,
+      productId,
+      transactionId,
+      purchaseToken,
+      elderCount: elderCount ? Number(elderCount) : null,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return handleError(res, err, 'Could not verify store subscription.');
+  }
+}
+
+/** POST /api/payments/iap/restore — verifies store purchases from device and restores highest active tier */
+async function restoreIap(req, res) {
+  try {
+    const purchases = req.body?.purchases;
+    const result = await iapService.restoreIapPurchases(req.auth.userId, purchases);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return handleError(res, err, 'Could not restore store purchases.');
+  }
+}
+
 module.exports = {
   getPricing,
   startTrial,
@@ -206,4 +241,6 @@ module.exports = {
   verifySubscription,
   cancelSubscription,
   getCurrentSubscription,
+  verifyIap,
+  restoreIap,
 };

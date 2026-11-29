@@ -29,8 +29,13 @@ function mapSubscription(row) {
   return {
     id:                       row.id,
     guardian_id:              row.guardian_id,
+    provider:                 row.provider || 'razorpay',
     razorpay_subscription_id: row.razorpay_subscription_id,
     razorpay_plan_id:         row.razorpay_plan_id,
+    store_product_id:         row.store_product_id || null,
+    store_base_plan_id:       row.store_base_plan_id || null,
+    store_transaction_id:     row.store_transaction_id || null,
+    store_environment:        row.store_environment || null,
     pricing_tier_id:          row.pricing_tier_id,
     elder_count:              Number(row.elder_count),
     amount:                   Number(row.amount),
@@ -321,6 +326,15 @@ async function cancelSubscriptionForGuardian(guardianId, { cancelImmediately = f
     throw notFound('No active subscription found to cancel.');
   }
 
+  if (sub.provider === 'google_play' || sub.provider === 'apple_iap') {
+    throw badRequest(
+      sub.provider === 'apple_iap'
+        ? 'Manage or cancel this subscription in your Apple ID Subscriptions settings.'
+        : 'Manage or cancel this subscription in Google Play Subscriptions.',
+      'STORE_MANAGED_SUBSCRIPTION',
+    );
+  }
+
   let cancelAtCycleEnd = !cancelImmediately;
   let effectiveStatus = sub.status;
 
@@ -465,7 +479,7 @@ async function syncPendingSubscriptionForGuardian(guardianId) {
   try {
     const rows = await query(
       `SELECT * FROM payment_subscriptions
-       WHERE guardian_id = ? AND status IN ('created', 'authenticated')
+       WHERE guardian_id = ? AND provider = 'razorpay' AND status IN ('created', 'authenticated')
          AND created_at >= NOW() - INTERVAL 24 HOUR
        ORDER BY created_at DESC LIMIT 1`,
       [guardianId],

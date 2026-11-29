@@ -1,5 +1,6 @@
 const razorpayService = require('../services/razorpay.service');
 const webhooksService = require('../services/payment-webhooks.mysql');
+const iapService = require('../services/payment-iap.mysql');
 
 /** POST /api/payments/webhook — no JWT; authenticated via HMAC signature instead. */
 async function handleWebhook(req, res) {
@@ -38,4 +39,30 @@ async function handleWebhook(req, res) {
   }
 }
 
-module.exports = { handleWebhook };
+/** POST /api/payments/iap/google-webhook — Pub/Sub push endpoint for Google Play RTDN */
+async function handleGoogleIapWebhook(req, res) {
+  const expectedToken = String(process.env.GOOGLE_PLAY_RTDN_TOKEN || '').trim();
+  if (expectedToken && req.query?.token !== expectedToken) {
+    return res.status(403).json({ success: false, message: 'Forbidden' });
+  }
+  try {
+    const result = await iapService.handleGoogleRtdnWebhook(req.body ?? {});
+    return res.status(200).json({ success: true, ...result });
+  } catch (err) {
+    console.error('[iap-google-webhook]', err);
+    return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+}
+
+/** POST /api/payments/iap/apple-webhook — App Store Server Notifications V2 endpoint */
+async function handleAppleIapWebhook(req, res) {
+  try {
+    const result = await iapService.handleAppleNotificationWebhook(req.body ?? {});
+    return res.status(200).json({ success: true, ...result });
+  } catch (err) {
+    console.error('[iap-apple-webhook]', err);
+    return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+}
+
+module.exports = { handleWebhook, handleGoogleIapWebhook, handleAppleIapWebhook };

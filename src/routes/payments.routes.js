@@ -15,12 +15,20 @@ const {
   verifySubscription,
   cancelSubscription,
   getCurrentSubscription,
+  verifyIap,
+  restoreIap,
 } = require('../controllers/payments.controller');
-const { handleWebhook } = require('../controllers/payment-webhooks.controller');
+const {
+  handleWebhook,
+  handleGoogleIapWebhook,
+  handleAppleIapWebhook,
+} = require('../controllers/payment-webhooks.controller');
 
 // No JWT — authenticated via Razorpay's HMAC signature instead (see controller).
 // Relies on req.rawBody captured by the global express.json() verify hook in index.js.
 router.post('/webhook', handleWebhook);
+router.post('/iap/google-webhook', handleGoogleIapWebhook);
+router.post('/iap/apple-webhook', handleAppleIapWebhook);
 
 // Deliberately NOT behind requireActivePlan — a guardian must be able to see pricing
 // and pay while unpaid/expired (CONTEXT.md Q6).
@@ -37,6 +45,8 @@ router.post('/subscriptions/create',  requireJwtAuth, createSubscription);
 router.post('/subscriptions/verify',  requireJwtAuth, verifySubscription);
 router.post('/subscriptions/cancel',  requireJwtAuth, cancelSubscription);
 router.get('/subscriptions/current',  requireJwtAuth, getCurrentSubscription);
+router.post('/iap/verify',            requireJwtAuth, verifyIap);
+router.post('/iap/restore',           requireJwtAuth, restoreIap);
 
 // DEV ONLY — see docs/adr/0005-dev-mode-payment-bypass.md. requireDevPaymentsEnabled runs
 // BEFORE requireJwtAuth and 404s (not 403) when ALLOW_DEV_PAYMENTS isn't 'true', so the

@@ -113,6 +113,14 @@ async function getPricingSummaryForGuardian(guardianId) {
 
   const isPremium = planEntitlementsService.isProfilePremium(profile);
   const scanUsage = await planEntitlementsService.getScanUsageThisMonth(guardianId, isPremium);
+  let planProvider = null;
+  if (profile.active_subscription_id) {
+    const subRows = await query(
+      'SELECT provider FROM payment_subscriptions WHERE id = ? LIMIT 1',
+      [profile.active_subscription_id],
+    );
+    planProvider = subRows[0]?.provider || 'razorpay';
+  }
 
   return {
     country_code:     pricingService.normalizeCountryCode(profile.country_code),
@@ -124,6 +132,7 @@ async function getPricingSummaryForGuardian(guardianId) {
     plan_elder_count: isExpired ? 0 : profile.plan_elder_count,
     plan_amount:      profile.plan_amount == null ? null : Number(profile.plan_amount),
     plan_currency:    profile.plan_currency,
+    plan_provider:    planProvider,
     auto_renew:       Boolean(profile.auto_renew),
     cancel_scheduled: Boolean(profile.cancel_scheduled),
     active_subscription_id: profile.active_subscription_id || null,
