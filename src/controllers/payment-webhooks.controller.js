@@ -43,10 +43,12 @@ async function handleWebhook(req, res) {
 async function handleGoogleIapWebhook(req, res) {
   const expectedToken = String(process.env.GOOGLE_PLAY_RTDN_TOKEN || '').trim();
   if (expectedToken && req.query?.token !== expectedToken) {
+    console.warn('[iap-google-webhook] rejected request with invalid or missing query token');
     return res.status(403).json({ success: false, message: 'Forbidden' });
   }
   try {
     const result = await iapService.handleGoogleRtdnWebhook(req.body ?? {});
+    console.info('[iap-google-webhook] handled:', JSON.stringify(result));
     return res.status(200).json({ success: true, ...result });
   } catch (err) {
     console.error('[iap-google-webhook]', err);
@@ -58,6 +60,7 @@ async function handleGoogleIapWebhook(req, res) {
 async function handleAppleIapWebhook(req, res) {
   try {
     const result = await iapService.handleAppleNotificationWebhook(req.body ?? {});
+    console.info('[iap-apple-webhook] handled:', JSON.stringify(result));
     return res.status(200).json({ success: true, ...result });
   } catch (err) {
     console.error('[iap-apple-webhook]', err);

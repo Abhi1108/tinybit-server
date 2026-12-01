@@ -35,6 +35,9 @@ async function resolveTierForStoreProduct(guardianId, { platform, productId, bas
 
   if (rows[0]) {
     const row = rows[0];
+    console.info(
+      `[iap] resolved tier guardian=${guardianId} platform=${platform} product=${productId} tierId=${row.id} country=${row.country_code} elders=${row.elder_count}`,
+    );
     return {
       profile,
       tier: {
@@ -47,10 +50,14 @@ async function resolveTierForStoreProduct(guardianId, { platform, productId, bas
   }
 
   if (elderCount && Number(elderCount) >= 1) {
+    console.warn(
+      `[iap] store sku not matched in payment_pricing_tiers (platform=${platform} product=${productId} basePlan=${basePlanId || '-'}), falling back to country=${countryCode} elderCount=${elderCount}`,
+    );
     const fallbackTier = await pricingService.getTierForCountryAndElderCount(countryCode, Number(elderCount));
     return { profile, tier: fallbackTier };
   }
 
+  console.warn(`[iap] unknown store product guardian=${guardianId} platform=${platform} product=${productId}`);
   throw badRequest(`Unrecognized store subscription product: ${productId}`, 'UNKNOWN_STORE_PRODUCT');
 }
 
@@ -231,6 +238,10 @@ async function upsertStoreSubscriptionAndProfile({ guardianId, tier, verificatio
     );
   });
 
+  console.info(
+    `[iap] persisted subscription sub=${savedSubId} guardian=${guardianId} provider=${verification.provider} status=${planStatus} elders=${tier.elder_count} autoRenew=${verification.autoRenew} cancelScheduled=${verification.cancelScheduled} expires=${expiresAt.toISOString()}`,
+  );
+
   return {
     subscription_id: savedSubId,
     provider: verification.provider,
@@ -289,8 +300,10 @@ async function restoreIapPurchases(guardianId, purchases) {
       if (!best || result.elder_count > best.elder_count) {
         best = result;
       }
-    } catch {
-      // Ignore expired or unrelated store receipts during restore scan
+    } catch (err) {
+      console.warn(
+        `[iap] restore skipped item guardian=${guardianId} platform=${item.platform} product=${item.product_id || item.productId}: ${err.message}`,
+      );
     }
   }
 
@@ -309,8 +322,13 @@ async function handleGoogleRtdnWebhook(body) {
   const decoded = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
   const subNotif = decoded?.subscriptionNotification;
   if (!subNotif?.purchaseToken) {
+    console.info('[iap-google-webhook] ignored non-subscription RTDN event:', JSON.stringify(Object.keys(decoded || {})));
     return { ignored: true, reason: 'not_subscription_event' };
   }
+
+  console.info(
+    `[iap-google-webhook] received type=${subNotif.notificationType} product=${subNotif.subscriptionId || '-'} token=...${String(subNotif.purchaseToken).slice(-6)}`,
+  );
 
   const rows = await query(
     `SELECT ps.*, pt.country_code
@@ -322,6 +340,9 @@ async function handleGoogleRtdnWebhook(body) {
   );
   const sub = rows[0];
   if (!sub?.guardian_id) {
+    console.warn(
+      `[iap-google-webhook] ignored unknown purchase token product=${subNotif.subscriptionId || '-'} token=...${String(subNotif.purchaseToken).slice(-6)}`,
+    );
     return { ignored: true, reason: 'unknown_purchase_token' };
   }
 
@@ -350,7 +371,14 @@ async function handleAppleNotificationWebhook(body) {
 
   const { notification, tx, renewal, environment } = await iapStoresService.decodeAppleNotification(signedPayload);
   const originalTxId = tx?.originalTransactionId ? String(tx.originalTransactionId) : null;
-  if (!originalTxId) return { ignored: true, reason: 'missing_original_transaction_id' };
+  if (!originalTxId) {
+    console.info(`[iap-apple-webhook] ignored type=${notification?.notificationType || '-'} missing originalTransactionId`);
+    return { ignored: true, reason: 'missing_original_transaction_id' };
+  }
+
+  console.info(
+    `[iap-apple-webhook] received type=${notification.notificationType} subtype=${notification.subtype || '-'} env=${environment} originalTx=${originalTxId} product=${tx?.productId || '-'}`,
+  );
 
   const rows = await query(
     `SELECT ps.*, pt.country_code
@@ -361,7 +389,10 @@ async function handleAppleNotificationWebhook(body) {
     [originalTxId],
   );
   const sub = rows[0];
-  if (!sub?.guardian_id) return { ignored: true, reason: 'unknown_original_transaction' };
+  if (!sub?.guardian_id) {
+    console.warn(`[iap-apple-webhook] ignored unknown originalTx=${originalTxId}`);
+    return { ignored: true, reason: 'unknown_original_transaction' };
+  }
 
   const type = String(notification.notificationType || '');
   const expiresMs = tx?.expiresDate ? Number(tx.expiresDate) : null;

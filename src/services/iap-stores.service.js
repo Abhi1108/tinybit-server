@@ -71,9 +71,20 @@ async function verifyGoogleSubscription({ purchaseToken, expectedProductId = nul
   const auth = getGoogleAuthClient();
   const client = await auth.getClient();
 
+  console.info(
+    `[iap-google] verifying package=${packageName} expectedProduct=${expectedProductId || '-'} token=...${token.slice(-6)}`,
+  );
   const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`;
-  const res = await client.request({ url, method: 'GET' });
-  const data = res.data || {};
+  let data;
+  try {
+    const res = await client.request({ url, method: 'GET' });
+    data = res.data || {};
+  } catch (err) {
+    console.error(
+      `[iap-google] subscriptionsv2.get failed status=${err?.response?.status || err?.code || 'ERR'} msg=${err?.response?.data?.error?.message || err.message}`,
+    );
+    throw err;
+  }
 
   const lineItems = Array.isArray(data.lineItems) ? data.lineItems : [];
   const item = expectedProductId
@@ -96,12 +107,14 @@ async function verifyGoogleSubscription({ purchaseToken, expectedProductId = nul
     data.acknowledgementState &&
     data.acknowledgementState !== 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED'
   ) {
+    console.info(`[iap-google] acknowledging product=${productId} token=...${token.slice(-6)}`);
     const ackUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/subscriptions/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}:acknowledge`;
     await client.request({
       url: ackUrl,
       method: 'POST',
       data: { developerPayload: 'tinybit-verified' },
     });
+    console.info(`[iap-google] acknowledged product=${productId} token=...${token.slice(-6)}`);
   }
 
   // Note: subscriptionsv2 also marks canceled-until-period-end as SUBSCRIPTION_STATE_CANCELED
@@ -112,6 +125,11 @@ async function verifyGoogleSubscription({ purchaseToken, expectedProductId = nul
     Array.isArray(item?.offerDetails?.offerTags) &&
     item.offerDetails.offerTags.some((tag) => /trial/i.test(String(tag))),
   ) || Boolean(data.testPurchase && data.subscriptionState === 'SUBSCRIPTION_STATE_ACTIVE' && item?.offerDetails?.offerId);
+  const environment = data.testPurchase ? 'sandbox' : 'production';
+
+  console.info(
+    `[iap-google] verified product=${productId} basePlan=${basePlanId || '-'} state=${state} ack=${data.acknowledgementState || '-'} entitled=${entitled} trial=${isTrial} autoRenew=${autoRenewEnabled && !isCanceled} env=${environment} expires=${expiryDate ? expiryDate.toISOString() : '-'}`,
+  );
 
   return {
     provider: 'google_play',
@@ -127,7 +145,7 @@ async function verifyGoogleSubscription({ purchaseToken, expectedProductId = nul
     isTrial,
     startsAt: startDate,
     expiresAt: expiryDate,
-    environment: data.testPurchase ? 'sandbox' : 'production',
+    environment,
     raw: data,
   };
 }
@@ -227,10 +245,12 @@ async function verifyAppleSubscription({ transactionId, expectedProductId = null
       break;
     } catch (err) {
       lastErr = err;
+      console.info(`[iap-apple] tx=${txId} env=${env === Environment.SANDBOX ? 'sandbox' : 'production'} lookup miss: ${err.message}`);
     }
   }
 
   if (!statusResp) {
+    console.error(`[iap-apple] verification failed tx=${txId}: ${lastErr?.message || 'unknown error'}`);
     const err = new Error(lastErr?.message || 'Could not verify transaction with Apple App Store.');
     err.status = 400;
     throw err;
@@ -267,6 +287,11 @@ async function verifyAppleSubscription({ transactionId, expectedProductId = null
   const entitled = (appleStatus === 1 || appleStatus === 4) && notExpired;
   const autoRenew = Number(chosen.renewal?.autoRenewStatus) === 1;
   const isTrial = Number(chosen.tx.offerType) === 1;
+  const environment = matchedEnv === Environment.SANDBOX ? 'sandbox' : 'production';
+
+  console.info(
+    `[iap-apple] verified product=${chosen.tx.productId || expectedProductId} status=${appleStatus} entitled=${entitled} trial=${isTrial} autoRenew=${autoRenew} env=${environment} expires=${expiresMs ? new Date(expiresMs).toISOString() : '-'}`,
+  );
 
   return {
     provider: 'apple_iap',
@@ -282,7 +307,7 @@ async function verifyAppleSubscription({ transactionId, expectedProductId = null
     isTrial,
     startsAt: new Date(startsMs),
     expiresAt: expiresMs ? new Date(expiresMs) : null,
-    environment: matchedEnv === Environment.SANDBOX ? 'sandbox' : 'production',
+    environment,
     raw: { status: appleStatus, tx: chosen.tx, renewal: chosen.renewal },
   };
 }

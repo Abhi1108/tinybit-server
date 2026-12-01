@@ -247,17 +247,22 @@ function formatHealthReportsLine(records) {
 
 function formatMindGamesLine(gameStats) {
   if (!gameStats || !gameStats.totalGames) {
-    return 'Mind Games: None played yet.';
+    return 'Mind Games Summary: None played yet (All-Time Total Score: 0 pts).';
   }
   const mins = Math.round((gameStats.totalDurationSeconds || 0) / 60);
   const timeStr = mins > 0 ? `, ~${mins} min total playtime` : '';
   const todayStr = gameStats.todayGames > 0
-    ? ` Today: ${gameStats.todayGames} game(s), +${gameStats.todayScore} pts.`
-    : '';
+    ? `- Today's Score: +${gameStats.todayScore} pts (${gameStats.todayGames} game(s) played today)`
+    : '- Today\'s Score: 0 pts (no games played today)';
   const recentStr = Array.isArray(gameStats.recentGames) && gameStats.recentGames.length > 0
-    ? ` Recent: ${gameStats.recentGames.slice(0, 3).map((g) => `${GAME_TYPE_LABELS[g.gameType] || g.gameType} (${g.score} pts)`).join(', ')}.`
-    : '';
-  return `Mind Games: ${gameStats.totalGames} total game(s), ${gameStats.totalScore} total pts (rank #${gameStats.rank}${timeStr}).${todayStr}${recentStr}`;
+    ? `- Recent Single Games (newest first): ${gameStats.recentGames.slice(0, 3).map((g) => `${GAME_TYPE_LABELS[g.gameType] || g.gameType} (${g.score} pts)`).join(', ')}`
+    : null;
+  return [
+    'Mind Games Summary:',
+    `- All-Time Total Score (cumulative across all games): ${gameStats.totalScore} pts (${gameStats.totalGames} total game(s), rank #${gameStats.rank}${timeStr})`,
+    todayStr,
+    recentStr,
+  ].filter(Boolean).join('\n');
 }
 
 function formatAppointmentLine(appointments) {
@@ -294,7 +299,7 @@ async function buildGuardianEldersSection(guardianId) {
       const checkinText = dash?.checkedInToday
         ? `checked in today${dash.mood ? ` (mood: ${dash.mood})` : ''}`
         : 'not checked in today';
-      const gamesText = `mind games ${dash?.mindGamesScore ?? 0} total pts${dash?.mindGamesPlayedToday ? ` (+${dash.mindGamesTodayScore} today)` : ''}`;
+      const gamesText = `mind games all-time total ${dash?.mindGamesScore ?? 0} pts${dash?.mindGamesPlayedToday ? ` (+${dash.mindGamesTodayScore} today)` : ''}`;
       const locText = dash?.location?.isSharing
         ? `sharing location${dash.location.address ? ` (${dash.location.address})` : ''}`
         : 'location sharing off';
@@ -398,6 +403,10 @@ async function buildSathiContext(userId) {
   if (profile?.role === 'guardian') {
     lines.push(await buildGuardianEldersSection(userId));
   }
+
+  console.info(
+    `[sathi-context] built user=${userId} role=${profile?.role || 'unknown'} games=${gameStats?.totalGames ?? 0} totalScore=${gameStats?.totalScore ?? 0} todayScore=${gameStats?.todayScore ?? 0} reports=${Array.isArray(healthRecords) ? healthRecords.length : 0}`,
+  );
 
   return lines.join('\n');
 }

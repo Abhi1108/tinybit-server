@@ -20,7 +20,11 @@ function handleError(res, err, fallback) {
 /** GET /api/payments/pricing */
 async function getPricing(req, res) {
   try {
-    const summary = await paymentsService.getPricingSummaryForGuardian(req.auth.userId);
+    const userId = req.auth.userId;
+    const summary = await paymentsService.getPricingSummaryForGuardian(userId);
+    console.info(
+      `[payments] pricing summary guardian=${userId} country=${summary.country_code} status=${summary.plan_status} provider=${summary.plan_provider || 'none'} sku=${summary.current_tier?.google_product_id || summary.current_tier?.apple_product_id || 'none'}`,
+    );
     return res.json({ success: true, ...summary });
   } catch (err) {
     return handleError(res, err, 'Could not load pricing.');
@@ -30,7 +34,14 @@ async function getPricing(req, res) {
 /** GET /api/payments/pricing/tiers — all selectable tiers for the mobile Plan Selection screen. */
 async function listPricingTiers(req, res) {
   try {
-    const result = await paymentsService.listTiersForGuardian(req.auth.userId);
+    const userId = req.auth.userId;
+    const result = await paymentsService.listTiersForGuardian(userId);
+    const skuSummary = (result.tiers || [])
+      .map((t) => `${t.elder_count}e:gp=${t.google_product_id || '-'}|ap=${t.apple_product_id || '-'}`)
+      .join(',');
+    console.info(
+      `[payments] pricing tiers guardian=${userId} country=${result.country_code} count=${result.tiers?.length || 0} [${skuSummary}]`,
+    );
     return res.json({ success: true, ...result });
   } catch (err) {
     return handleError(res, err, 'Could not load pricing tiers.');
@@ -196,6 +207,7 @@ async function getCurrentSubscription(req, res) {
 /** POST /api/payments/iap/verify — verifies Google Play / Apple App Store subscription purchase */
 async function verifyIap(req, res) {
   try {
+    const userId = req.auth.userId;
     const {
       platform,
       product_id: productId,
@@ -203,13 +215,20 @@ async function verifyIap(req, res) {
       purchase_token: purchaseToken,
       elder_count: elderCount,
     } = req.body ?? {};
-    const result = await iapService.verifyAndApplyIapPurchase(req.auth.userId, {
+    const tokenHint = purchaseToken ? `...${String(purchaseToken).slice(-6)}` : '-';
+    console.info(
+      `[iap] verify start guardian=${userId} platform=${platform} product=${productId} tx=${transactionId || '-'} token=${tokenHint} elderCount=${elderCount || '-'}`,
+    );
+    const result = await iapService.verifyAndApplyIapPurchase(userId, {
       platform,
       productId,
       transactionId,
       purchaseToken,
       elderCount: elderCount ? Number(elderCount) : null,
     });
+    console.info(
+      `[iap] verify success guardian=${userId} sub=${result.subscription_id} provider=${result.provider} status=${result.plan_status} elders=${result.elder_count} expires=${result.plan_expires_at}`,
+    );
     return res.json({ success: true, ...result });
   } catch (err) {
     return handleError(res, err, 'Could not verify store subscription.');
@@ -219,8 +238,13 @@ async function verifyIap(req, res) {
 /** POST /api/payments/iap/restore — verifies store purchases from device and restores highest active tier */
 async function restoreIap(req, res) {
   try {
+    const userId = req.auth.userId;
     const purchases = req.body?.purchases;
-    const result = await iapService.restoreIapPurchases(req.auth.userId, purchases);
+    console.info(`[iap] restore start guardian=${userId} items=${Array.isArray(purchases) ? purchases.length : 0}`);
+    const result = await iapService.restoreIapPurchases(userId, purchases);
+    console.info(
+      `[iap] restore done guardian=${userId} restored=${result.restored} provider=${result.provider || '-'} status=${result.plan_status || '-'}`,
+    );
     return res.json({ success: true, ...result });
   } catch (err) {
     return handleError(res, err, 'Could not restore store purchases.');
