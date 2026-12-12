@@ -3,6 +3,7 @@ const { verifyVerificationToken } = require('../utils/verificationToken');
 const crypto = require('crypto');
 const { execute, withTransaction } = require('../config/mysql');
 const { softDeleteProfile } = require('../services/admin.service');
+const { purgeUserById } = require('../services/user-purge.service');
 const {
   findOrCreateByPhone,
   findByPhone,
@@ -239,13 +240,10 @@ async function logout(req, res) {
 }
 
 /**
- * POST /api/auth/delete-account — self-service account deletion.
- * Soft-delete only (sets profiles.deleted_at via the same softDeleteProfile the admin "trash
- * user" path already uses — no data is actually erased here; a separate, already-existing
- * grace-period/purge flow handles hard deletion later). Explicitly clears every push_tokens row
- * for this user across all devices — unlike logout (which only clears the current device),
- * account deletion must stop push to every device immediately, and can't rely on the
- * push_tokens table's ON DELETE CASCADE since the profile row itself isn't being deleted here.
+ * POST /api/auth/delete-account — self-service instant permanent account deletion.
+ * Cancels any active Razorpay recurring subscription immediately, revokes all refresh
+ * tokens and push tokens, marks the profile trashed, and immediately runs
+ * purgeUserById() (S3/storage sweep + cascading DELETE from app_users/profiles).
  */
 async function deleteAccount(req, res) {
   try {
@@ -254,12 +252,27 @@ async function deleteAccount(req, res) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
 
-    // Cancel any active recurring subscription immediately first — if payment gateway
-    // cancellation fails, abort account deletion so billing isn't left active.
+    if (
+      req.body &&
+      Object.prototype.hasOwnProperty.call(req.body, 'confirmation') &&
+      String(req.body.confirmation ?? '').trim().toLowerCase() !== 'delete'
+    ) {
+      return res.status(400).json({
+        success: false,
+        code: 'CONFIRMATION_REQUIRED',
+        message: 'Please type "delete" to confirm permanent account deletion.',
+      });
+    }
+
+    // Cancel any active Razorpay recurring subscription immediately first — if Razorpay
+    // cancellation fails, abort deletion so billing isn't left active. Store-managed
+    // subscriptions (Google Play / Apple IAP) are managed directly via the store.
     try {
       await subscriptionsService.cancelSubscriptionForGuardian(userId, { cancelImmediately: true });
     } catch (subErr) {
-      if (subErr.status !== 404) {
+      if (subErr.code === 'STORE_MANAGED_SUBSCRIPTION') {
+        console.info(`[auth/delete-account] user ${userId} has a store-managed subscription; proceeding with account deletion.`);
+      } else if (subErr.status !== 404) {
         console.error(`[auth/delete-account] subscription cancellation failed for user ${userId}:`, subErr.message);
         return res.status(subErr.status || 502).json({
           success: false,
@@ -284,7 +297,16 @@ async function deleteAccount(req, res) {
       }
     });
 
-    return res.json({ success: true, message: 'Account deleted' });
+    const purgeResult = await purgeUserById(userId, 'self', req.ip);
+    console.info(
+      `[auth/delete-account] permanently deleted user=${userId} purged=${Boolean(purgeResult?.purged)} objects=${purgeResult?.deletedObjectCount ?? 0}`,
+    );
+
+    return res.json({
+      success: true,
+      purged: Boolean(purgeResult?.purged),
+      message: 'Account permanently deleted',
+    });
   } catch (err) {
     console.error('[auth/delete-account]', err);
     return res.status(err.status || 500).json({ success: false, message: err.message || 'Could not delete account' });

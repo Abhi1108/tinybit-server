@@ -1049,7 +1049,7 @@ async function getGuardianReports(guardianId, period = 'weekly', elderId = null,
 
 async function getConnectedGuardians(elderId) {
   const links = await query(
-    `SELECT guardian_id, relation
+    `SELECT guardian_id, relation, created_at, updated_at
      FROM guardian_elder_links
      WHERE elder_id = ? AND status = 'connected'
        AND guardian_id NOT IN (SELECT id FROM profiles WHERE deleted_at IS NOT NULL)`,
@@ -1063,7 +1063,7 @@ async function getConnectedGuardians(elderId) {
 
   const profiles = guardianIds.length > 0
     ? await query(
-      `SELECT id, full_name, location, mobile
+      `SELECT id, full_name, location, mobile, email, profile_image
        FROM profiles
        WHERE id IN (${inSql})`,
       inParams,
@@ -1089,6 +1089,9 @@ async function getConnectedGuardians(elderId) {
     relation: link.relation,
     location: profileMap[link.guardian_id]?.location ?? null,
     phone: profileMap[link.guardian_id]?.mobile ?? null,
+    email: profileMap[link.guardian_id]?.email ?? null,
+    profile_image: profileMap[link.guardian_id]?.profile_image ?? null,
+    connected_at: isoDate(link.updated_at ?? link.created_at),
     push_tokens: tokensByGuardian[link.guardian_id] ?? [],
   }));
 }

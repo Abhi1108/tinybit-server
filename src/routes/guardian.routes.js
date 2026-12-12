@@ -16,6 +16,7 @@ const {
   guardianLocation,
   guardianReports,
   getConnectedGuardians,
+  removeConnectedGuardian,
   removeElder,
   getElderSummary,
   getElderDashboard,
@@ -50,7 +51,8 @@ router.post('/elders',               requireJwtAuth, requireActivePlan, createEl
 router.post('/respond',              requireJwtAuth, respondToInvitation);
 router.get('/pending-invitations',   requireJwtAuth, getPendingInvitations);
 router.get('/sent-invitations',      requireJwtAuth, getSentInvitations);
-router.get('/connected-guardians',   requireJwtAuth, getConnectedGuardians);
+router.get('/connected-guardians',             requireJwtAuth, getConnectedGuardians);
+router.delete('/connected-guardians/:guardianId', requireJwtAuth, removeConnectedGuardian);
 router.post('/save-push-token',      requireJwtAuth, savePushToken);
 router.post('/clear-push-token',     requireJwtAuth, clearPushToken);
 

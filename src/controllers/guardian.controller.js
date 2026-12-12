@@ -540,6 +540,40 @@ const getConnectedGuardians = async (req, res) => {
   }
 };
 
+// DELETE /api/guardian/connected-guardians/:guardianId — elder removes a connected guardian
+const removeConnectedGuardian = async (req, res) => {
+  const elderId = req.auth?.userId;
+  const { guardianId } = req.params;
+  if (!elderId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+  if (!guardianId) return res.status(400).json({ success: false, message: 'guardianId is required' });
+
+  try {
+    const removed = await guardianService.unlinkElder(guardianId, elderId);
+    if (!removed) {
+      return res.status(404).json({ success: false, message: 'Connection not found.' });
+    }
+
+    try {
+      const elderProfile = await profilesService.getProfileById(elderId);
+      const elderName = elderProfile?.full_name ?? 'Your elder';
+      await notifyGuardian(guardianId, {
+        senderId: elderId,
+        type: 'guardian_removed',
+        title: 'Guardian Removed',
+        body: `${elderName} removed your guardian access.`,
+        data: { type: 'guardian_removed', elderId },
+      });
+    } catch (notifyErr) {
+      console.error('removeConnectedGuardian notifyGuardian error:', notifyErr);
+    }
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('removeConnectedGuardian error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Server error' });
+  }
+};
+
 // GET /api/guardian/elders/:elderId/co-guardians — other guardians also watching this elder
 const getElderCoGuardians = async (req, res) => {
   const elderId = await requireElderConnection(req, res);
@@ -1264,6 +1298,7 @@ module.exports = {
   guardianLocation,
   guardianReports,
   getConnectedGuardians,
+  removeConnectedGuardian,
   removeElder,
   getElderSummary,
   getElderDashboard,

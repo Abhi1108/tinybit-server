@@ -99,6 +99,7 @@ const NOTIFICATION_TYPE_CATEGORY = {
 
   guardian_invite: 'notify_family',
   guardian_invite_accepted: 'notify_family',
+  guardian_removed: 'notify_family',
   emergency_contact_updated: 'notify_family',
   guardian_alert_notify: 'notify_family',
   family_message: 'notify_family',

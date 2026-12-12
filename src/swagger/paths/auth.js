@@ -300,12 +300,22 @@
  * /api/auth/delete-account:
  *   post:
  *     tags: [Auth]
- *     summary: Self-service account deletion — soft-delete only (sets deleted_at; hard purge happens later via the existing grace-period flow), and clears every push_tokens row for this user across all devices
+ *     summary: Self-service instant permanent account deletion — cancels active Razorpay billing, clears push/refresh tokens, sweeps storage, and deletes all user data immediately
  *     security:
  *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               confirmation:
+ *                 type: string
+ *                 example: delete
  *     responses:
  *       200:
- *         description: Account soft-deleted
+ *         description: Account permanently deleted
  *         content:
  *           application/json:
  *             schema:
@@ -313,9 +323,11 @@
  *               properties:
  *                 success:
  *                   type: boolean
+ *                 purged:
+ *                   type: boolean
  *                 message:
  *                   type: string
- *                   example: Account deleted
+ *                   example: Account permanently deleted
  *
  * /api/auth/me:
  *   get:
