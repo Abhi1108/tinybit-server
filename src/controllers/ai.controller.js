@@ -1,6 +1,6 @@
 const { Buffer } = require('buffer');
 const aiService = require('../services/ai.service');
-const { geminiFetch, geminiText, geminiUsage, GEMINI_MODEL_TEXT, GEMINI_MODEL_VISION } = require('../services/gemini.service');
+const { geminiFetch, geminiText, geminiFinishReason, geminiUsage, GEMINI_MODEL_TEXT, GEMINI_MODEL_VISION } = require('../services/gemini.service');
 const healthInsightsService = require('../services/health-insights.service');
 const sathiContextService = require('../services/sathi-context.service');
 const helpService = require('../services/help.service');
@@ -192,13 +192,20 @@ const chat = async (req, res) => {
       const geminiResp = await geminiFetch(GEMINI_MODEL_TEXT, {
         systemInstruction: { parts: [{ text: systemInstructionText }] },
         contents,
-        generationConfig: { maxOutputTokens: 450, temperature: 0.65 },
+        generationConfig: { maxOutputTokens: 2048, temperature: 0.65 },
       });
 
       if (geminiResp.ok) {
         const json = await geminiResp.json();
         replyContent = geminiText(json);
         usage = geminiUsage(json);
+        const finishReason = geminiFinishReason(json);
+        if (finishReason && finishReason !== 'STOP') {
+          const thoughts = json?.usageMetadata?.thoughtsTokenCount ?? null;
+          console.warn(
+            `[Sathi] Gemini non-STOP finishReason=${finishReason} user=${userId} chars=${replyContent.length} completionTokens=${usage.completion_tokens} thoughtsTokens=${thoughts}`
+          );
+        }
       } else {
         const errBody = await geminiResp.text();
         console.warn('[Sathi] Gemini error:', geminiResp.status, errBody);
@@ -339,7 +346,7 @@ const analyzeReport = async (req, res) => {
               { text: REPORT_PROMPT },
             ],
           }],
-          generationConfig: { maxOutputTokens: 100, temperature: 0 },
+          generationConfig: { maxOutputTokens: 512, temperature: 0 },
         }, 20_000);
 
         if (geminiResp.ok) {
@@ -421,7 +428,7 @@ const analyzeFood = async (req, res) => {
             { text: FOOD_PROMPT },
           ],
         }],
-        generationConfig: { maxOutputTokens: 800, temperature: 0.4 },
+        generationConfig: { maxOutputTokens: 1500, temperature: 0.4 },
       }, 35_000);
 
       if (geminiResp.ok) {
@@ -475,7 +482,7 @@ Respond with ONLY valid JSON (no markdown):
     try {
       const geminiResp = await geminiFetch(GEMINI_MODEL_TEXT, {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 500, temperature: 0.5 },
+        generationConfig: { maxOutputTokens: 1024, temperature: 0.5 },
       }, 15_000);
 
       if (geminiResp.ok) {
@@ -533,7 +540,7 @@ overallStatus must be: "Good", "Fair", or "Needs Attention". alertLevel must be:
     try {
       const geminiResp = await geminiFetch(GEMINI_MODEL_TEXT, {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 600, temperature: 0.5 },
+        generationConfig: { maxOutputTokens: 1500, temperature: 0.5 },
       }, 20_000);
 
       if (geminiResp.ok) {
@@ -641,7 +648,7 @@ Respond with ONLY valid JSON (no markdown, no extra text) using this exact struc
     try {
       const geminiResp = await geminiFetch(GEMINI_MODEL_TEXT, {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 1200, temperature: 0.6 },
+        generationConfig: { maxOutputTokens: 2500, temperature: 0.6 },
       }, 25_000);
 
       if (geminiResp.ok) {
@@ -693,7 +700,7 @@ Respond with ONLY valid JSON (no markdown, no extra text) using this exact struc
     try {
       const geminiResp = await geminiFetch(GEMINI_MODEL_TEXT, {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 400, temperature: 0.4 },
+        generationConfig: { maxOutputTokens: 1024, temperature: 0.4 },
       }, 15_000);
 
       if (geminiResp.ok) {

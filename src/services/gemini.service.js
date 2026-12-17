@@ -21,9 +21,18 @@ async function geminiFetch(model, body, timeoutMs = 25_000) {
   });
 }
 
-// Extract text from a Gemini response JSON
+// Extract all non-thought text parts from a Gemini response JSON
 function geminiText(json) {
-  return json?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+  const parts = json?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+  return parts
+    .filter((part) => !part?.thought && typeof part?.text === 'string')
+    .map((part) => part.text)
+    .join('');
+}
+
+function geminiFinishReason(json) {
+  return json?.candidates?.[0]?.finishReason ?? null;
 }
 
 /** Exact token usage from Gemini usageMetadata (nulls if provider omitted it). */
@@ -47,4 +56,4 @@ function geminiUsage(json) {
   };
 }
 
-module.exports = { geminiFetch, geminiText, geminiUsage, GEMINI_MODEL_TEXT, GEMINI_MODEL_VISION };
+module.exports = { geminiFetch, geminiText, geminiFinishReason, geminiUsage, GEMINI_MODEL_TEXT, GEMINI_MODEL_VISION };
